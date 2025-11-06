@@ -18,6 +18,15 @@ type Row = {
   RoleName: string;
 };
 
+type Rec = {
+  MediaID: number;
+  Title: string;
+  ReleaseYear: number | null;
+  MediaType?: string;
+  AverageRating?: number | null;
+  RelevanceScore?: number | null;
+};
+
 export default function PersonPage({
   params,
 }: {
@@ -32,6 +41,9 @@ export default function PersonPage({
     "All" | "Actor" | "Director" | "Producer"
   >("All");
 
+  const [recs, setRecs] = useState<Rec[] | null>(null);
+  const [loadingRecs, setLoadingRecs] = useState(false);
+
   useEffect(() => {
     async function load() {
       try {
@@ -41,8 +53,6 @@ export default function PersonPage({
 
         const mediaRes = await fetch(`/api/person/${personId}/media`);
         const mediaData = await mediaRes.json();
-
-        // ✅ Always ensure an array
         setRows(Array.isArray(mediaData) ? mediaData : []);
       } catch (err) {
         console.error("Error loading person:", err);
@@ -65,6 +75,22 @@ export default function PersonPage({
       Title: r.Title,
       ReleaseYear: r.ReleaseYear,
     }));
+
+  async function loadRecs() {
+    setLoadingRecs(true);
+    try {
+      const res = await fetch(
+        `/api/recommendations/likePerson?personId=${personId}&role=${roleFilter}`
+      );
+      const json = await res.json();
+      setRecs(Array.isArray(json) ? json : []);
+    } catch (e) {
+      console.error("recs error", e);
+      setRecs([]);
+    } finally {
+      setLoadingRecs(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -110,6 +136,40 @@ export default function PersonPage({
         {Array.isArray(mediaList) &&
           mediaList.map((m) => <MediaCard key={m.MediaID} media={m} />)}
       </div>
+
+      <div className="pt-4">
+        <button
+          onClick={loadRecs}
+          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-900"
+        >
+          {loadingRecs
+            ? "Finding similar titles…"
+            : `Recommend like ${person?.Name ?? "this person"} (${roleFilter})`}
+        </button>
+      </div>
+
+      {Array.isArray(recs) && (
+        <div className="space-y-3">
+          <h2 className="text-xl font-medium mt-4">Recommended</h2>
+          {recs.length === 0 ? (
+            <p className="opacity-70 text-sm">No matches found.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {recs.map((r) => (
+                <MediaCard
+                  key={r.MediaID}
+                  media={{
+                    MediaID: r.MediaID,
+                    Title: r.Title,
+                    ReleaseYear: r.ReleaseYear,
+                    MediaType: r.MediaType,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
