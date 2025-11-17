@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
+import { Star } from "lucide-react";
 
 interface RatingWidgetProps {
   mediaId: number;
@@ -13,6 +14,7 @@ export default function RatingWidget({ mediaId, onRated }: RatingWidgetProps) {
   const userId = (session?.user as any)?.id ?? null;
 
   const [myScore, setMyScore] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -26,7 +28,7 @@ export default function RatingWidget({ mediaId, onRated }: RatingWidgetProps) {
 
     setLoading(true);
     fetch(`/api/rate?mediaId=${mediaId}`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         setMyScore(data?.Score ?? null);
         setLoading(false);
@@ -59,26 +61,26 @@ export default function RatingWidget({ mediaId, onRated }: RatingWidgetProps) {
   if (loading) return <div className="text-sm opacity-70">Loading rating…</div>;
 
   return (
-    <div className="flex items-center gap-2 mt-4">
-      <span className="text-sm opacity-80">
-        {userId ? "Your rating:" : "Sign in to rate:"}
-      </span>
+    <div className="flex items-center gap-2 mt-3">
       {[1, 2, 3, 4, 5].map((n) => (
-        <button
+        <Star
           key={n}
-          disabled={submitting || !userId}
+          size={24}
+          className={`cursor-pointer transition-transform duration-200 ${
+            (hovered ?? myScore ?? 0) >= n
+              ? "text-yellow-400 fill-yellow-400"
+              : "text-neutral-600"
+          } ${submitting ? "opacity-60 cursor-wait" : "hover:scale-110"}`}
+          onMouseEnter={() => setHovered(n)}
+          onMouseLeave={() => setHovered(null)}
           onClick={() => handleRate(n)}
-          className={`rounded-md border px-2 py-1 text-sm transition ${
-            myScore === n
-              ? "border-neutral-200 bg-neutral-900"
-              : "border-neutral-700 opacity-80 hover:bg-neutral-900"
-          } ${!userId ? "opacity-50 cursor-not-allowed" : ""}`}
-          title={userId ? `Set rating to ${n}` : "Sign in to rate"}
-        >
-          {n}
-        </button>
+        />
       ))}
-      {myScore && <span className="text-sm opacity-80">({myScore}/5)</span>}
+      {myScore ? (
+        <span className="text-sm opacity-80">({myScore}/5)</span>
+      ) : (
+        <span className="text-sm opacity-70">Rate this</span>
+      )}
     </div>
   );
 }

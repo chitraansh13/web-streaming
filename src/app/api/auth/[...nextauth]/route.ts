@@ -5,6 +5,9 @@ import { callProc, pool } from "@/lib/db";
 
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt" },
+  pages: {
+    signIn: "/login", // <-- use our custom login page
+  },
   providers: [
     Credentials({
       name: "Credentials",
@@ -12,40 +15,41 @@ export const authOptions: NextAuthOptions = {
         email: { label: "Email", type: "text" },
         password: { label: "Password", type: "password" },
       },
-      // credentials: { email, password }, req is Node-style (headers as object)
       async authorize(credentials, req) {
         const email = credentials?.email ?? "";
         const password = credentials?.password ?? "";
         if (!email || !password) return null;
 
-        // Look up user (your stored proc returns UserID, Email, Name, PasswordHash)
+        // Look up user via your stored procedure
         const rows = await callProc<any>("sp_LoginUser", [email]);
         const user = rows?.[0];
         if (!user) return null;
 
-        // Verify SHA-256 password (matches how you stored PasswordHash)
+        // Verify SHA256 password hash (matches your DB)
         const hash = crypto.createHash("sha256").update(password).digest("hex");
         if (hash !== user.PasswordHash) return null;
 
-        // --- Device logging (Node-style headers) ---
-        const ua: string = (req as any)?.headers?.["user-agent"] || "";
-        const deviceType = /\bMobile\b/i.test(ua) ? "Phone" : "Computer";
-        const osMatch = ua.match(/\(([^)]+)\)/);
-        const os = osMatch ? osMatch[1].split(";")[0]?.trim() : "Unknown";
-
+        // Device logging (non-blocking)
         try {
+          const ua: string = (req as any)?.headers?.["user-agent"] || "";
+          const deviceType = /\bMobile\b/i.test(ua) ? "Phone" : "Computer";
+          const osMatch = ua.match(/\(([^)]+)\)/);
+          const os = osMatch ? osMatch[1].split(";")[0]?.trim() : "Unknown";
+
           await pool.query(
             `INSERT INTO Device (UserID, DeviceType, OS, LastLogin)
-             VALUES (?, ?, ?, NOW())`,
+             VALUES (?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE
+               DeviceType = VALUES(DeviceType),
+               OS = VALUES(OS),
+               LastLogin = NOW()`,
             [user.UserID, deviceType, os]
           );
         } catch (e) {
-          // Non-fatal: device logging shouldn't block login
           console.error("Device log error:", e);
         }
-        // --- end device logging ---
 
-        // Return minimal session user
+        // Minimal session payload
         return { id: String(user.UserID), email: user.Email, name: user.Name };
       },
     }),

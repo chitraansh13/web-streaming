@@ -1,65 +1,119 @@
 "use client";
+
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useSession } from "next-auth/react";
+import HomeHero from "./(components)/HomeHero";
+import CarouselRow from "./(components)/CarouselRow";
+
+type Media = Record<string, any>;
+
+type HomeData = {
+  featured?: Media | null;
+  recommended?: Media[];
+  continueWatching?: Media[];
+  topRated?: Media[];
+  byGenre?: Record<string, Media[]>;
+};
+
+function normalizeHomePayload(raw: any): HomeData {
+  // If the API returns top-level fields already, use them (best case)
+  if (raw && (raw.featured || raw.recommended || raw.topRated || raw.byGenre)) {
+    return {
+      featured: raw.featured ?? null,
+      recommended: Array.isArray(raw.recommended) ? raw.recommended : [],
+      continueWatching: Array.isArray(raw.continueWatching) ? raw.continueWatching : [],
+      topRated: Array.isArray(raw.topRated) ? raw.topRated : [],
+      byGenre: raw.byGenre && typeof raw.byGenre === "object" ? raw.byGenre : {},
+    };
+  }
+
+  // If API returns { rows: {...} } or other shapes, try to auto-map common keys
+  // Try to pick reasonable fields if present
+  return {
+    featured: raw.featured ?? raw.featuredMedia ?? null,
+    recommended: raw.recommended ?? raw.recs ?? raw.results ?? [],
+    continueWatching: raw.continueWatching ?? raw.continue ?? [],
+    topRated: raw.topRated ?? raw.top ?? [],
+    byGenre: raw.byGenre ?? raw.genres ?? {},
+  };
+}
 
 export default function HomePage() {
-  const { data: session, status } = useSession();
-  const [recs, setRecs] = useState<any[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const userId = (session?.user as any)?.id;
+  const [data, setData] = useState<HomeData | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (status === "loading") return;
-    if (!userId) { setRecs([]); return; }
-
+    let active = true;
     (async () => {
       try {
-        const res = await fetch(`/api/recommendations?userId=${userId}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const res = await fetch("/api/home", { cache: "no-store" });
         const json = await res.json();
-        setRecs(Array.isArray(json) ? json : []);
-      } catch (e: any) {
-        console.error("Recommendations fetch failed:", e);
-        setError(e?.message ?? "Failed to load");
-        setRecs([]);
+        // debug: show a sample so we can inspect keys in browser console
+        console.log("HOME RAW:", json);
+        const normalized = normalizeHomePayload(json);
+        console.log("HOME NORMALIZED SAMPLE:", {
+          featured: normalized.featured,
+          sampleRecommended: (normalized.recommended && normalized.recommended[0]) ?? null,
+        });
+        if (!active) return;
+        setData(normalized);
+      } catch (e) {
+        console.error("Failed to fetch /api/home", e);
+        if (active) setData(null);
+      } finally {
+        if (active) setLoading(false);
       }
     })();
-  }, [status, userId]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  if (status === "loading") return <div>Loading session…</div>;
-  if (!userId) return (
-    <div>
-      <h1 className="text-2xl font-semibold mb-2">Welcome</h1>
-      <p className="opacity-80">Sign in to get personalized recommendations.</p>
-      <div className="mt-4">
-        <a href="/login" className="rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-900">
-          Sign in
-        </a>
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="h-[48vh] min-h-[360px] w-full rounded-2xl bg-neutral-800 animate-pulse" />
+        {[...Array(3)].map((_, i) => (
+          <div key={i}>
+            <div className="h-5 w-40 bg-neutral-800 rounded mb-3" />
+            <div className="flex gap-3">
+              {[...Array(6)].map((__, j) => (
+                <div
+                  key={j}
+                  className="w-48 h-72 rounded-lg bg-neutral-800 animate-pulse"
+                />
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
-    </div>
-  );
+    );
+  }
 
-  if (recs === null) return <div>Loading recommendations…</div>;
-  if (error) return <div>Failed to load: {error}</div>;
-  if (!recs.length) return <div>No recommendations yet. Rate a few titles!</div>;
+  if (!data) return <div>No content.</div>;
 
   return (
-    <div>
-      <h1 className="text-2xl font-semibold mb-4">Recommendations</h1>
-      <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {recs.map((r: any) => (
-          <li key={r.MediaID} className="rounded-xl border border-neutral-800 p-4 hover:bg-neutral-900 transition">
-            <Link href={`/media/${r.MediaID}`} className="block">
-              <div className="text-lg">{r.Title}</div>
-              <div className="text-sm opacity-70">
-                Score: {r.RelevanceScore} • Avg {r.AverageRating ?? "-"}
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-6">
+      <HomeHero hero={data.featured ?? null} />
+
+      {data.recommended && data.recommended.length > 0 && (
+        <CarouselRow title="Because you liked" items={data.recommended} />
+      )}
+
+      {data.continueWatching && data.continueWatching.length > 0 && (
+        <CarouselRow title="Continue Watching" items={data.continueWatching} compact />
+      )}
+
+      {data.topRated && data.topRated.length > 0 && (
+        <CarouselRow title="Top Rated" items={data.topRated} />
+      )}
+
+      {data.byGenre &&
+        Object.entries(data.byGenre).map(([name, items]) =>
+          Array.isArray(items) && items.length > 0 ? (
+            <CarouselRow key={name} title={name} items={items} compact />
+          ) : null
+        )}
     </div>
   );
 }
+  

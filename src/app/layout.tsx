@@ -4,6 +4,7 @@ import Providers from "./providers";
 import Link from "next/link";
 import AuthButtonsClient from "./AuthButtonsClient"; 
 import SubscriptionBanner from "./(components)/SubscriptionBanner";
+import RouteScrollLock from "./(components)/RouteScrollLock";
 
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -11,6 +12,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="min-h-screen bg-neutral-950 text-neutral-100">
         <Providers>
+          <RouteScrollLock />   {/* 👈 scroll lock for /login & /register */}
           <nav className="border-b border-neutral-800">
              <SubscriptionBanner />
             <div className="mx-auto max-w-5xl px-4 py-3 flex gap-6 items-center justify-between">
